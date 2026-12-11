@@ -9,11 +9,17 @@ const source = readFileSync(new URL("../src/main.js", import.meta.url), "utf8")
   .replace(/^import .*;\n/gm, "")
   .split("\n(async () => {")[0];
 
+const noop = () => {};
+// 模块顶部的初始化（玻璃效果、活动探测/已领/目录缓存）只碰这些宿主对象，和领取流程无关
+const storage = { getItem: () => null, setItem: noop, removeItem: noop };
+
 function harness(invoke, picker = async (plans) => plans[0]?.plan_id ?? null) {
   const handlers = {}, timers = new Map(), calls = [], toasts = [], logs = [];
   let timerId = 0;
   const context = vm.createContext({
-    document: { getElementById: () => ({}) }, window: {},
+    document: { getElementById: () => ({}), querySelector: () => null, addEventListener: noop }, window: { addEventListener: noop },
+    localStorage: storage,
+    initGlass: noop,
     crypto: { randomUUID },
     console: { info: (...args) => logs.push(args), warn: (...args) => logs.push(args), error: (...args) => logs.push(args) },
     installDelegation: () => {},

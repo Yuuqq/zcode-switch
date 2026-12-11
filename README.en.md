@@ -13,6 +13,8 @@ A Tauri 2 desktop tool for one-click switching between multiple ZCode accounts, 
 - **Account search**: filter the list by name, email, identity or provider; Esc clears it. Claim all and refresh still cover every account
 - **Quota display**: inline plan quota and reset time per account row, multi-plan grouping
 - **Claim promotions**: one-click claim for eligible promotions, with a plan picker when one account has several eligible plans; "Auto claim" toggle (off by default) checks and claims periodically — manual actions take priority
+- **Activity center**: the inline activity strip and the "Activities" dialog list claimable, claimed, pending and expired promotions with their effective times; an optional "Activity probing" toggle (off by default) polls for new deliveries periodically and notifies on new activity; an optional "Auto-claim when effective" toggle (off by default) claims once an entitlement takes effect, independently of "Auto claim"
+- **Diagnostic log**: every refresh / probe writes one sanitized summary line; Settings can export a diagnostics JSON in one click to troubleshoot missing promotions
 - **Encrypted import / export**: `.zsb` bundle, PBKDF2(100k) + AES-256-GCM password encryption
 - **Bilingual UI (中文 / English)**: one-click switch in Settings — main window, tray, error messages and CLI output all covered; first run follows your OS language
 - **Connectivity diagnostics**: test reachability of login and backend hosts from Settings, direct or through the entered proxy (HEAD requests only; no settings change)
@@ -36,7 +38,7 @@ Settings › Magpie plugin setup & diagnostics links the plugin ZIP for the runn
 
 ## Security Design
 
-- **Local storage, official services**: account snapshots/settings are stored locally; quota and promotion requests go to official services. Refreshing promotion eligibility (manually or in auto mode) sends `app_launch` / `app_daily_active` events to `https://zcode.z.ai/api/v1/event/report`, as the official client does. These include user/device identifiers and client environment details. No fabricated/randomized activity is added.
+- **Local storage, official services**: account snapshots/settings are stored locally; quota and promotion requests go to official services. Refreshing promotion eligibility (manually or in auto mode) sends `app_launch` / `app_daily_active` events to `https://zcode.z.ai/api/v1/event/report`, as the official client does. These include user/device identifiers and client environment details. No fabricated/randomized activity is added. With "Activity probing" enabled, the app also polls `marketing/touch` (activity deliveries) and `billing/current` (active plans) on the same host periodically: at most 2 accounts per round, at least 60 minutes between requests for one account and at most 20 per account per day; accounts in risk cooldown are skipped.
 - **WebView CSP**: `script-src` allows `'self'`, `'unsafe-inline'`, `'unsafe-eval'`, and the configured Alibaba CDN/Aliyun script hosts for captcha. Styles allow inline content and configured CDN hosts; images allow `data:`, `blob:` and HTTPS. Connections, frames and workers use the allowlists in `src-tauri/tauri.conf.json`; `object-src` is `'none'`. Development additionally permits the local Vite HTTP/WebSocket server.
 - **No account loss**: the current login is auto-preserved before switching if not yet saved; file writes go through a temp file + atomic rename
 - **Path traversal protection**: account id whitelist (`[A-Za-z0-9-]`); delete/read cannot escape the account store directory
@@ -65,12 +67,17 @@ Each captcha/result is correlated with a unique attempt ID; timeouts cancel that
 
 Failed eligibility refreshes clear cached plans and mark them stale; auto mode never claims from stale plans. Auto cooldown deadlines persist in `~/.zcode-switch/claim-cooldowns.json` (under `ZCODE_SWITCH_HOME` when overridden) and expire at their stored deadline. Invalid/unwritable cooldown storage pauses auto mode until repaired and restarted. Auto activation-report diagnostics are recorded in the existing `logs/oauth.log` flow log under Tauri's app-local data directory and the frontend console, without changing the reported events.
 
+When the server answers with a risk-control error (3012, "unusual activity"), the account enters a per-account risk cooldown: 15 minutes at first, doubling on repeated hits within 7 days up to 24 hours, and recovering automatically when it expires. State is kept in `~/.zcode-switch/risk-state.json`. During the cooldown the account is not queried, probed or auto-claimed; manual claims are not restricted. With "Activity probing" on, auto claim picks due, unclaimed activities from probe results; otherwise it falls back to refreshing eligibility account by account.
+
 ## CLI
 
 ```
 zcode-switch.exe --cli state|list
 zcode-switch.exe --cli quota [--id <account-id>]
 zcode-switch.exe --cli claim-preview [--id <account-id>]
+zcode-switch.exe --cli claim-current --id <id>       # active plans + local claim history
+zcode-switch.exe --cli claim-raw --id <id> [--only preview|marketing|current]   # raw upstream responses
+zcode-switch.exe --cli diag [--id <id>]             # print a sanitized diagnostics JSON
 zcode-switch.exe --cli capture [--name <name>]
 zcode-switch.exe --cli switch --id <id> [--force] [--restart|--no-restart] [--hot <bool>|--no-hot]
 zcode-switch.exe --cli kill
@@ -99,10 +106,16 @@ npm run tauri build    # NSIS installer
 npm run dist           # check versions match, build, then copy the installer and portable exe to release/ (Windows)
 ```
 
-Windows-first (path detection / process management / tray are all Win32 semantics). Pushing a `v*` tag makes CI publish Windows (NSIS installer + portable exe), macOS (Apple silicon / Intel `.dmg`) and Linux (`.deb` / `.AppImage`) builds plus the Magpie plugin archives, each with SHA-256 checksum files; tags containing `-` are marked as prereleases.
+Windows-first (path detection / process management / tray are all Win32 semantics). Pushing a `v*` tag makes CI publish Windows (NSIS installer + portable exe), macOS (Apple silicon / Intel `.dmg`) and Linux (`.deb` / `.AppImage`) builds plus the Magpie plugin archives, each with SHA-256 checksum files; tags containing `-beta` are marked as prereleases.
 
-Tests: `cd src-tauri && cargo test --lib`; `node --test magpie-plugin/test/*.test.mjs`; `npm run check:i18n` checks that zh/en string keys match.
+Tests: `cd src-tauri && cargo test --lib`; `cargo test --test mock_upstream` (mocked upstream API, all traffic to 127.0.0.1); `node --test scripts/*.test.mjs`; `node --test magpie-plugin/test/*.test.mjs`; `npm run check:i18n` checks that zh/en string keys match.
 
 ## License
 
 [MIT](./LICENSE)
+
+## Acknowledgements
+
+- Upstream project [pjpv/zcode-switch](https://github.com/pjpv/zcode-switch)
+- The activity center, activity probing, z.ai login relay, diagnostic log export and macOS Liquid Glass UI were merged from the community fork [wjsqqj/zcode-switch](https://github.com/wjsqqj/zcode-switch)
+- Thanks to the [linuxdo](https://linux.do/) community for the discussions, sharing and feedback
