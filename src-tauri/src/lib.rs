@@ -1631,16 +1631,23 @@ fn spawn_poll_loop(app: AppHandle, provider: String, upstream: String, flow: Str
 
 fn open_captcha_window(app: &AppHandle, auto: bool, attempt_id: &str) -> Result<(), String> {
     let (w, h) = (380.0, 320.0);
-    let win = tauri::WebviewWindowBuilder::new(
+    #[allow(unused_mut)]
+    let mut builder = tauri::WebviewWindowBuilder::new(
         app,
         format!("captcha-{attempt_id}"),
         tauri::WebviewUrl::App(format!("captcha.html?attemptId={attempt_id}").into()),
     )
     .title(i18n::tr("title.captcha"))
-    .theme(Some(tauri::Theme::Dark))
-    .background_color(tauri::window::Color(10, 10, 12, 255))
-    .inner_size(w, h)
-    .min_inner_size(340.0, 280.0)
+    .theme(Some(tauri::Theme::Dark));
+    // Linux：window background_color 会让 WebKitGTK 整个 webview 不渲染（黑屏）；
+    // 验证码页自带深色背景，这里只在非 Linux 平台设置以避免启动白闪。
+    #[cfg(not(target_os = "linux"))]
+    {
+        builder = builder.background_color(tauri::window::Color(10, 10, 12, 255));
+    }
+    let win = builder
+        .inner_size(w, h)
+        .min_inner_size(340.0, 280.0)
     .maximizable(false)
     .resizable(false)
     .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --no-proxy-server")
@@ -1758,9 +1765,10 @@ async fn open_settings(app: AppHandle) -> Result<(), String> {
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .traffic_light_position(tauri::LogicalPosition::new(20.0, 20.0));
     #[cfg(not(target_os = "macos"))]
-    let builder = builder
-        .theme(Some(tauri::Theme::Dark))
-        .background_color(tauri::window::Color(10, 10, 12, 255));
+    let builder = builder.theme(Some(tauri::Theme::Dark));
+    // Linux 不设背景色，原因同验证码窗口；Windows 保留以避免启动白闪
+    #[cfg(target_os = "windows")]
+    let builder = builder.background_color(tauri::window::Color(10, 10, 12, 255));
     let win = builder.build().map_err(|e| e.to_string())?;
     glass::install(&win);
     center_over_main(&app, &win, w, h);
