@@ -30,6 +30,13 @@ impl<T: Clone> Attempts<T> {
         Some(value.clone())
     }
 
+    /// 占着槽位的那次尝试（含正在提交的）：供「只查看、不取走」的调用方使用。
+    pub fn current(&self) -> Option<(&str, &T)> {
+        self.current
+            .as_ref()
+            .map(|(id, value, _)| (id.as_str(), value))
+    }
+
     pub fn cancel(&mut self, id: &str) -> bool {
         if self
             .current
