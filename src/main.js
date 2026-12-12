@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { esc, toast, openPwModal, openConfirmModal, openProviderModal, openActivityModal, activityToast, installDelegation, dismissSplash } from "./ui.js";
+import { esc, toast, openPwModal, openConfirmModal, openProviderModal, openActivityModal, activityToast, installDelegation, dismissSplash, zcodeFallbackInUse } from "./ui.js";
 import { ic } from "./icons.js";
 import { init, t, has, lang, localeTag, stripErr, errCode } from "./i18n.js";
 import { IS_MAC, initGlass } from "./glass.js";
@@ -264,7 +264,7 @@ function idLabel(id) {
   return id.display_name || id.username || id.email || null;
 }
 
-// 版本诊断：活动按 X-ZCode-App-Version 下发，缓存过期/内置常量落后都会导致刷不出来。
+// 版本诊断：活动按 X-ZCode-App-Version 下发。这里的版本是官方 ZCode 的，不是本软件版本。
 // Rust 侧在每次刷新活动时 ensure_fresh（后台线程），这里只负责取快照与提示。
 let versionInfo = null;
 let versionToastShown = false;
@@ -297,7 +297,7 @@ function noteVersion(v) {
   if (!v) return;
   versionInfo = v;
   if (versionToastShown) return;
-  if (v.constantBehind) {
+  if (zcodeFallbackInUse(v)) {
     versionToastShown = true;
     toast(t("m.versionBehind", { constant: v.clientConstant, latest: v.latest || "?" }), "warn");
   } else if (v.stale) {

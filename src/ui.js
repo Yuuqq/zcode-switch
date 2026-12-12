@@ -15,6 +15,12 @@ export function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+// 编译期写死的是官方 ZCode 兜底号，不是本软件版本。
+// 只有实际上报版本没有超过它（读不到本机 ZCode、快照和更新日志缓存）时，它才会参与活动过滤。
+export function zcodeFallbackInUse(v) {
+  return !!(v?.constantBehind && v.reported === v.clientConstant);
+}
+
 export function dismissSplash() {
   const el = document.getElementById("splash");
   if (!el) return;
@@ -408,7 +414,7 @@ export function openActivityModal(m) {
       <div class="act-diag-head">${esc(t("act.empty"))}</div>
       ${v ? `<div class="act-diag-line">${esc(t("act.diagVersion", { reported: v.reported, latest: v.latest || t("act.notProvided") }))}</div>` : ""}
       ${v?.stale ? `<div class="act-diag-line">${esc(t("act.diagStale"))}</div>` : ""}
-      ${v?.constantBehind ? `<div class="act-diag-line">${esc(t("act.diagBehind", { constant: v.clientConstant, latest: v.latest || t("act.notProvided") }))}</div>` : ""}
+      ${zcodeFallbackInUse(v) ? `<div class="act-diag-line">${esc(t("act.diagBehind", { constant: v.clientConstant, latest: v.latest || t("act.notProvided") }))}</div>` : ""}
       ${m?.diag?.previewEmpty && m?.diag?.marketingEmpty ? `<div class="act-diag-line">${esc(t("act.diagEmptyChannels"))}</div>` : ""}
       ${m?.diag?.previewError ? `<div class="act-diag-line">${esc(t("act.diagPreviewError", { err: String(m.diag.previewError).slice(0, 120) }))}</div>` : ""}
       <div class="act-diag-line">${esc(t("act.diagWindow"))}</div>
