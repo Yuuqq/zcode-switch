@@ -15,12 +15,6 @@ export function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-// 编译期写死的是官方 ZCode 兜底号，不是本软件版本。
-// 只有实际上报版本没有超过它（读不到本机 ZCode、快照和更新日志缓存）时，它才会参与活动过滤。
-export function zcodeFallbackInUse(v) {
-  return !!(v?.constantBehind && v.reported === v.clientConstant);
-}
-
 export function dismissSplash() {
   const el = document.getElementById("splash");
   if (!el) return;
@@ -408,13 +402,15 @@ export function openActivityModal(m) {
 
   // 空态必须说明「为什么没有」：服务端未下发（无资格/已领取/版本被过滤）vs 本地无记录。
   // 版本快照由 main.js 传入（version_status 命令），这里只负责展示。
+  // constantBehind 成立时上报版本必然不低于官方最新（reported 取本机探测、内置快照、缓存的最大值），
+  // 所以这一行只说明内置兜底号落后、并未参与查询，不是活动缺失的原因。
   const v = m?.version || null;
   const diagHtml = `
     <div class="act-empty act-diag">
       <div class="act-diag-head">${esc(t("act.empty"))}</div>
       ${v ? `<div class="act-diag-line">${esc(t("act.diagVersion", { reported: v.reported, latest: v.latest || t("act.notProvided") }))}</div>` : ""}
       ${v?.stale ? `<div class="act-diag-line">${esc(t("act.diagStale"))}</div>` : ""}
-      ${zcodeFallbackInUse(v) ? `<div class="act-diag-line">${esc(t("act.diagBehind", { constant: v.clientConstant, latest: v.latest || t("act.notProvided") }))}</div>` : ""}
+      ${v?.constantBehind ? `<div class="act-diag-line">${esc(t("act.diagBehind", { constant: v.clientConstant, latest: v.latest || t("act.notProvided") }))}</div>` : ""}
       ${m?.diag?.previewEmpty && m?.diag?.marketingEmpty ? `<div class="act-diag-line">${esc(t("act.diagEmptyChannels"))}</div>` : ""}
       ${m?.diag?.previewError ? `<div class="act-diag-line">${esc(t("act.diagPreviewError", { err: String(m.diag.previewError).slice(0, 120) }))}</div>` : ""}
       <div class="act-diag-line">${esc(t("act.diagWindow"))}</div>

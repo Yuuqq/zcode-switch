@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { esc, toast, openPwModal, openConfirmModal, openProviderModal, openActivityModal, activityToast, installDelegation, dismissSplash, zcodeFallbackInUse } from "./ui.js";
+import { esc, toast, openPwModal, openConfirmModal, openProviderModal, openActivityModal, activityToast, installDelegation, dismissSplash } from "./ui.js";
 import { ic } from "./icons.js";
 import { init, t, has, lang, localeTag, stripErr, errCode } from "./i18n.js";
 import { IS_MAC, initGlass } from "./glass.js";
@@ -293,14 +293,13 @@ async function loadVersionStatus() {
 }
 
 /// 把 claim_refresh 返回的版本快照记下来；同一会话只提示一次，避免每次刷新都弹。
+/// 只提示 stale：内置常量落后（constantBehind）时上报版本已有更新的来源兜住，
+/// 真正落在旧版本上的情况（读不到本机 ZCode，也没有快照或缓存）都属于 stale。
 function noteVersion(v) {
   if (!v) return;
   versionInfo = v;
   if (versionToastShown) return;
-  if (zcodeFallbackInUse(v)) {
-    versionToastShown = true;
-    toast(t("m.versionBehind", { constant: v.clientConstant, latest: v.latest || "?" }), "warn");
-  } else if (v.stale) {
+  if (v.stale) {
     versionToastShown = true;
     toast(t("m.versionStale", { reported: v.reported }), "warn");
   }
