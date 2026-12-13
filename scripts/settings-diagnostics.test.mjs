@@ -66,7 +66,7 @@ function settingsHarness(invoke) {
     window: {}, esc, t, invoke, toast: (...args) => toasts.push(args),
     navigator: { clipboard: { writeText: async (text) => copied.push(text) } },
     connectivityHtml: view.connectivityHtml, magpieHtml: view.magpieHtml, releaseUrl: view.releaseUrl, installSteps: view.installSteps,
-    listen() {}, installDelegation() {}, init() {}, ic: () => "", lang: () => "en",
+    listen() {}, installDelegation() {}, init() {}, ic: () => "", lang: () => "en", initGlass() {}, IS_MAC: false,
   });
   const settingsSource = readFileSync(new URL("../src/settings.js", import.meta.url), "utf8")
     .replace(/^import .*;\n/gm, "").split("\n(async () => {")[0];

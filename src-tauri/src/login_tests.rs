@@ -70,10 +70,10 @@ fn active_login_detection_matches_duplicate_detection_after_capture() {
         let fixture = Fixture::new();
         let paths = fixture.paths();
         write_live(&paths, &plain).unwrap();
-        let captured = store::capture_current(&paths, Some("Captured login".into())).unwrap();
+        let captured = store::capture_current(&paths, Some("Captured login".into()), false).unwrap();
         let saved = load_account(&paths, &captured.id).unwrap();
         assert_ne!(saved.hash, canonical_hash(&plain));
-        assert!(store::capture_current(&paths, None).is_err());
+        assert!(store::capture_current(&paths, None, false).is_err());
         let state = store::get_state(&paths).unwrap();
         assert_eq!(state.active_account_id.as_deref(), Some(captured.id.as_str()));
         assert!(state.accounts.iter().find(|a| a.id == captured.id).unwrap().is_active);
@@ -108,7 +108,7 @@ fn login_method_defaults_and_cancellation_is_flow_scoped() {
     assert_eq!(settings.login_method(), "in-app");
     let settings: Settings = serde_json::from_value(json!({"login_method":"unknown"})).unwrap();
     assert_eq!(settings.login_method(), "browser");
-    let pending = |flow: &str| PendingOAuth { provider: "bigmodel".into(), state: "state".into(), flow: flow.into() };
+    let pending = |flow: &str| PendingOAuth { provider: "bigmodel".into(), upstream: "bigmodel".into(), state: "state".into(), flow: flow.into() };
     let mut current = Some(pending("old"));
     assert!(cancel_oauth_flow(&mut current, Some("old")));
     assert!(!cancel_oauth_flow(&mut current, None));
@@ -181,24 +181,24 @@ fn actual_login_persistence_encrypts_and_updates_plaintext_or_encrypted_identity
     let paths = fixture.paths();
     let raw = json!({"data": {"token": JWT, "user": {"user_id":"login-user", "name":"Login user", "email":"login@example.invalid"}}});
     let begin = || {
-        *pending_oauth_guard() = Some(PendingOAuth { provider: "bigmodel".into(), state: "state".into(), flow: "login-flow".into() });
+        *pending_oauth_guard() = Some(PendingOAuth { provider: "bigmodel".into(), upstream: "bigmodel".into(), state: "state".into(), flow: "login-flow".into() });
     };
     begin();
-    let first = persist_oauth_account(&paths, "bigmodel", &raw, "login-flow", "mid", true).unwrap();
+    let first = persist_oauth_account(&paths, "bigmodel", "bigmodel", &raw, "login-flow", "mid", true).unwrap();
     let id = first["id"].as_str().unwrap();
     let saved = load_account(&paths, id).unwrap();
     assert!(saved.credentials["zcodejwttoken"].as_str().unwrap().starts_with(zcrypto::PREFIX));
     begin();
-    assert_eq!(persist_oauth_account(&paths, "bigmodel", &raw, "login-flow", "mid", true).unwrap()["id"], id);
+    assert_eq!(persist_oauth_account(&paths, "bigmodel", "bigmodel", &raw, "login-flow", "mid", true).unwrap()["id"], id);
     let mut legacy = saved;
     legacy.credentials = zcrypto::decrypt_value(&legacy.credentials, &zcrypto::default_secret(&paths.home)).unwrap();
     legacy.hash = "legacy-hash".into();
     atomic_write(&paths.accounts_dir().join(format!("{id}.json")), &serde_json::to_string(&legacy).unwrap()).unwrap();
     begin();
-    assert_eq!(persist_oauth_account(&paths, "bigmodel", &raw, "login-flow", "mid", true).unwrap()["id"], id);
+    assert_eq!(persist_oauth_account(&paths, "bigmodel", "bigmodel", &raw, "login-flow", "mid", true).unwrap()["id"], id);
     assert_eq!(list_accounts(&paths).unwrap().len(), 1);
     assert!(load_account(&paths, id).unwrap().credentials["zcodejwttoken"].as_str().unwrap().starts_with(zcrypto::PREFIX));
-    assert_eq!(persist_oauth_account(&paths, "bigmodel", &raw, "cancelled-flow", "mid", true).unwrap_err(), "__superseded__");
+    assert_eq!(persist_oauth_account(&paths, "bigmodel", "bigmodel", &raw, "cancelled-flow", "mid", true).unwrap_err(), "__superseded__");
 }
 
 #[test]
@@ -217,7 +217,7 @@ fn config_origin_survives_capture_save_restore_and_portable_import() {
     });
     write_live(&paths, &credentials()).unwrap();
     write_live_config(&paths, &config).unwrap();
-    let captured = store::capture_current(&paths, Some("Origin test".into())).unwrap();
+    let captured = store::capture_current(&paths, Some("Origin test".into()), false).unwrap();
     let mut saved = load_account(&paths, &captured.id).unwrap();
     assert_eq!(saved.config_plaintext_fields, vec!["/array/0/apiKey", "/provider/plaintext~1~0provider/options/apiKey"]);
     assert_eq!(saved.config.as_ref().unwrap()["provider"]["native"]["options"]["apiKey"], native);

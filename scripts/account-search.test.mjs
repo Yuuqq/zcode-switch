@@ -72,9 +72,13 @@ test("main render retains the query, focus, active/error badges, counts and empt
       input.setSelectionRange = (start, end) => { input.selectionStart = start; input.selectionEnd = end; };
     },
   };
-  document.getElementById = () => app;
+  // 页面上只有 #app（错误条 / 冷却角标节点不存在），别让任意 id 都命中它
+  document.getElementById = (id) => (id === "app" ? app : null);
+  document.addEventListener = () => {};
   const context = vm.createContext({
-    document, window: {}, filterAccounts, bindAccountSearch,
+    document, window: { addEventListener() {} }, filterAccounts, bindAccountSearch,
+    localStorage: { getItem: () => null, setItem() {} }, initGlass() {}, IS_MAC: false,
+    setInterval: () => 0, clearInterval() {},
     installDelegation() {}, listen: async () => {}, ic: () => "", esc: (s) => String(s ?? ""),
     t: (key, params) => params ? `${key}:${JSON.stringify(params)}` : key,
     invoke: async () => ({ accounts, language: "en" }), init() {},

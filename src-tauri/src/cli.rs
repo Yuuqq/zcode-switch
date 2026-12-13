@@ -55,6 +55,8 @@ pub fn run(args: &[String]) -> (String, i32) {
         out
     };
     let paths = Paths::detect();
+    // 让 `--cli diag` / `claim-preview` 能读写与 GUI 相同的日志文件
+    crate::flowlog::init_default();
 
     if let Some(l) = lang_override {
         crate::i18n::set(l);
@@ -86,7 +88,7 @@ pub fn run(args: &[String]) -> (String, i32) {
         }
         "capture" => {
             let name = flag(rest, "--name");
-            match capture_current(&paths, name) {
+            match capture_current(&paths, name, false) {
                 Ok(a) => ok(json!({ "id": a.id, "name": a.name })),
                 Err(e) => return (err(&e), 1),
             }
@@ -176,17 +178,30 @@ pub fn run(args: &[String]) -> (String, i32) {
             let mut items = vec![];
             for acc in accounts.iter().filter(|a| only.as_deref().map_or(true, |id| id == a.id)) {
                 let res = ensure_virtual_device_mid(&paths, &acc.id).and_then(|mid| {
-                    crate::claim::preview_plans(&paths.home, &acc.credentials, acc.config.as_ref(), Some(mid))
+                    crate::claim::collect_claimable_plans_diag(&paths.home, &acc.credentials, acc.config.as_ref(), mid)
                 });
                 match res {
-                    Ok(plans) => {
+                    Ok((plans, diag)) => {
                         if !plans.is_empty() {
                             any = true;
                         }
+                        // 与 GUI 刷新同源的一行摘要，便于两端日志对比
+                        let version = crate::changelog::version_status(&paths.home);
+                        let token = crate::claim::token_source(
+                            &acc.credentials,
+                            acc.config.as_ref(),
+                            &crate::zcrypto::default_secret(&paths.home),
+                        );
+                        crate::flowlog::log(
+                            "claim",
+                            "refresh",
+                            &crate::diag::refresh_line(&acc.id, &version.reported, token, &diag, plans.len()),
+                        );
                         items.push(json!({
                             "id": acc.id,
                             "name": acc.name,
                             "plans": plans,
+                            "diag": diag,
                         }));
                     }
                     Err(e) => items.push(json!({
@@ -197,6 +212,124 @@ pub fn run(args: &[String]) -> (String, i32) {
                 }
             }
             ok(json!({ "anyClaimable": any, "accounts": items }))
+        }
+        // 诊断用：原样打印上游响应，排查「看不到活动 / 生效时间取自哪个字段」。
+        // --only preview|marketing|current 可只跑一个通道。
+        "claim-raw" => {
+            let Some(id) = flag(rest, "--id") else {
+                return (err("--id required"), 1);
+            };
+            let acc = match load_account(&paths, &id) {
+                Ok(a) => a,
+                Err(e) => return (err(&e), 1),
+            };
+            let mid = match ensure_virtual_device_mid(&paths, &id) {
+                Ok(m) => m,
+                Err(e) => return (err(&e), 1),
+            };
+            let only = flag(rest, "--only");
+            let want = |k: &str| only.as_deref().map_or(true, |o| o == k);
+            let pick = |r: Result<Value, String>| match r {
+                Ok(v) => v,
+                Err(e) => json!({ "error": e }),
+            };
+            // 诊断命令：先把版本缓存刷新到最新（缓存新鲜时 refresh_cache 内部直接返回）
+            crate::changelog::refresh_cache(&paths.home);
+            let version = crate::changelog::version_status(&paths.home);
+            let token_source = crate::claim::token_source(
+                &acc.credentials,
+                acc.config.as_ref(),
+                &crate::zcrypto::default_secret(&paths.home),
+            );
+            let masked_mid = if mid.len() > 8 { format!("{}…", &mid[..8]) } else { mid.clone() };
+            let mut out = serde_json::Map::new();
+            if want("preview") {
+                out.insert(
+                    "preview".into(),
+                    pick(crate::claim::raw_preview(
+                        &paths.home,
+                        &acc.credentials,
+                        acc.config.as_ref(),
+                        Some(mid.clone()),
+                    )),
+                );
+            }
+            if want("marketing") {
+                out.insert(
+                    "marketing".into(),
+                    pick(crate::claim::raw_marketing(
+                        &paths.home,
+                        &acc.credentials,
+                        acc.config.as_ref(),
+                        Some(mid.clone()),
+                    )),
+                );
+            }
+            if want("current") {
+                out.insert(
+                    "current".into(),
+                    pick(crate::claim::raw_current(
+                        &paths.home,
+                        &acc.credentials,
+                        acc.config.as_ref(),
+                        Some(mid.clone()),
+                    )),
+                );
+            }
+            // 「为什么看不到活动」的自助诊断：版本 / token 来源 / 设备号（掩码）一次给全，不含 token
+            out.insert(
+                "_meta".into(),
+                json!({
+                    "accountName": acc.name,
+                    "appVersion": version.reported,
+                    "latestVersion": version.latest,
+                    "bundledVersion": version.bundled,
+                    "versionStale": version.stale,
+                    "constantBehind": version.constant_behind,
+                    "userAgent": format!("ZCode/{}", version.reported),
+                    "tokenSource": token_source,
+                    "hasZcodeJwt": token_source == "zcodejwt",
+                    "deviceMidMasked": masked_mid,
+                }),
+            );
+            ok(Value::Object(out))
+        }
+        // 诊断用：查该账号「已生效」的套餐（billing/current）+ 本地领取历史。
+        // 用于区分「服务端没下发活动（无资格）」与「已经领过了（此处或别处）」。
+        "claim-current" => {
+            let Some(id) = flag(rest, "--id") else {
+                return (err("--id required"), 1);
+            };
+            let acc = match load_account(&paths, &id) {
+                Ok(a) => a,
+                Err(e) => return (err(&e), 1),
+            };
+            let mid = match ensure_virtual_device_mid(&paths, &id) {
+                Ok(m) => m,
+                Err(e) => return (err(&e), 1),
+            };
+            // 重登会换 accountId：历史按 userId 兜底匹配
+            let user_id = crate::zcrypto::account_identity(&acc.credentials, &paths.home).user_id;
+            match crate::claim::fetch_active_plans(
+                &paths.home,
+                &acc.credentials,
+                acc.config.as_ref(),
+                Some(mid),
+            ) {
+                Ok(plans) => ok(json!({
+                    "id": acc.id,
+                    "name": acc.name,
+                    "userId": user_id,
+                    "plans": plans,
+                    "history": claim_history_for(&paths, &id, user_id.as_deref()),
+                })),
+                Err(e) => return (err(&e), 1),
+            }
+        }
+        // 诊断导出：打印脱敏 JSON（版本 / 通道状态 / 刷新摘要），用户可直接复制发送。
+        "diag" => {
+            let id = flag(rest, "--id");
+            crate::diag::build_text(&paths, id.as_deref())
         }
         "behavior" => {
             let las = flag(rest, "--launch-after-switch");

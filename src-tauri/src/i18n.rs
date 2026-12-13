@@ -142,9 +142,18 @@ const ZH: &[(&str, &str)] = &[
     ("tray.unsaved", "未保存的登录"),
     ("tray.logged_out", "未登录"),
     ("title.login", "登录 ZCode 账号"),
+    ("login.assist.email", "邮箱登录"),
+    ("login.assist.phone", "手机号登录"),
+    ("login.assist.google", "Google 登录"),
+    ("login.assist.github", "GitHub 登录"),
+    ("login.assist.signup", "邮箱注册"),
+    ("login.assist.hint", "已在邮箱登录页"),
+    ("login.assist.hint_signup", "已在邮箱注册页"),
+    ("login.assist.hint_phone", "已在手机号登录页"),
     ("title.captcha", "安全验证"),
     ("title.settings", "Z·SWITCH 设置"),
     ("dialog.zsb", "ZSwitch 加密捆绑包（.zsb）"),
+    ("dialog.diag", "诊断日志（.json）"),
     ("dialog.exe", "ZCode 可执行文件"),
     ("err.main.missing", "主窗口不存在"),
     ("err.path.invalid", "路径无效：{e}"),
@@ -183,6 +192,7 @@ const ZH: &[(&str, &str)] = &[
     ("err.proxy.bad_host", "代理主机格式不正确"),
     ("err.proxy.port_nan", "端口“{port}”不是数字"),
     ("err.proxy.port_range", "端口 {port} 超出范围（1-65535）"),
+    ("err.internal", "内部任务执行失败：{e}"),
     ("err.http.read", "读取响应失败：{e}"),
     ("err.token.biz401", "Token 已过期或无效（业务码 401）"),
     ("err.quota.rate_limited", "服务端限流，正在重试..."),
@@ -214,6 +224,7 @@ const ZH: &[(&str, &str)] = &[
     ("claim.fail.3001", "领取参数错误，请刷新后重试"),
     ("claim.fail.3007", "验证码校验失败，请重试"),
     ("claim.fail.401", "请先登录后再领取"),
+    ("claim.fail.challenge", "触发了人机校验拦截，请在稍后的验证码窗口重新完成校验"),
     ("claim.fail.generic", "领取失败"),
     ("claim.fail.with_server", "{base}（{server_msg}）"),
     ("cli.pw_hint", "缺少密码：用环境变量 ZSW_PASSWORD（推荐，不会出现在进程列表/命令历史）或 --password <密码>"),
@@ -229,6 +240,8 @@ const ZH: &[(&str, &str)] = &[
     ("cli.unknown_cmd", "未知子命令：{cmd}"),
     ("cli.read_fail", "读取失败：{e}"),
     ("cli.json_fail", "JSON 解析失败：{e}"),
+    ("err.risk.cooling", "账号风控冷却中（约 {mins} 分钟后恢复），已暂停自动查询与领取"),
+    ("err.risk.cooling_auto", "账号风控冷却中，本轮自动领取已跳过"),
     ("err.lang.unknown", "未知语言：{lang}（支持 zh / en）"),
 ];
 
@@ -315,9 +328,18 @@ const EN: &[(&str, &str)] = &[
     ("tray.unsaved", "Unsaved login"),
     ("tray.logged_out", "Not logged in"),
     ("title.login", "Sign in to ZCode"),
+    ("login.assist.email", "Email sign-in"),
+    ("login.assist.phone", "Phone sign-in"),
+    ("login.assist.google", "Google sign-in"),
+    ("login.assist.github", "GitHub sign-in"),
+    ("login.assist.signup", "Email sign-up"),
+    ("login.assist.hint", "Already on the email sign-in page"),
+    ("login.assist.hint_signup", "Already on the email sign-up page"),
+    ("login.assist.hint_phone", "Already on the phone sign-in page"),
     ("title.captcha", "Security verification"),
     ("title.settings", "Z·SWITCH Settings"),
     ("dialog.zsb", "ZSwitch encrypted bundle (.zsb)"),
+    ("dialog.diag", "Diagnostics log (.json)"),
     ("dialog.exe", "ZCode executable"),
     ("err.main.missing", "Main window not found"),
     ("err.path.invalid", "Invalid path: {e}"),
@@ -356,6 +378,7 @@ const EN: &[(&str, &str)] = &[
     ("err.proxy.bad_host", "Malformed proxy host"),
     ("err.proxy.port_nan", "Port \"{port}\" is not a number"),
     ("err.proxy.port_range", "Port {port} out of range (1-65535)"),
+    ("err.internal", "Internal task failed: {e}"),
     ("err.http.read", "Failed to read response: {e}"),
     ("err.token.biz401", "Token expired or invalid (business code 401)"),
     ("err.quota.rate_limited", "Server rate limit, retrying..."),
@@ -387,6 +410,7 @@ const EN: &[(&str, &str)] = &[
     ("claim.fail.3001", "Claim parameter error — refresh and retry"),
     ("claim.fail.3007", "Captcha verification failed — retry"),
     ("claim.fail.401", "Log in before claiming"),
+    ("claim.fail.challenge", "Blocked by bot verification. Complete the captcha challenge again in the retry window"),
     ("claim.fail.generic", "Claim failed"),
     ("claim.fail.with_server", "{base} ({server_msg})"),
     ("cli.pw_hint", "Missing password: set the ZSW_PASSWORD env var (recommended — never appears in process lists or shell history) or pass --password <password>"),
@@ -402,6 +426,8 @@ const EN: &[(&str, &str)] = &[
     ("cli.unknown_cmd", "Unknown subcommand: {cmd}"),
     ("cli.read_fail", "Read failed: {e}"),
     ("cli.json_fail", "JSON parse failed: {e}"),
+    ("err.risk.cooling", "Account is risk-cooling (recovers in ~{mins} min). Auto polling and claiming paused"),
+    ("err.risk.cooling_auto", "Account is risk-cooling — this auto round was skipped"),
     ("err.lang.unknown", "Unknown language: {lang} (supported: zh / en)"),
 ];
 
@@ -439,7 +465,12 @@ pub fn trf(key: &str, args: &[(&str, &str)]) -> String {
 }
 
 pub fn coded(code: &str, key: &str, args: &[(&str, &str)]) -> String {
-    format!("{code}:{}", trf(key, args))
+    with_code(code, trf(key, args))
+}
+
+/// 给一段已生成的错误文案加码前缀（文案来源不是 i18n 键时用，如 HTTP 状态错误）。
+pub fn with_code(code: &str, message: impl AsRef<str>) -> String {
+    format!("{code}:{}", message.as_ref())
 }
 
 pub fn code_of(err: &str) -> Option<&str> {
